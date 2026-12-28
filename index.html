@@ -34,7 +34,7 @@ nav button.on{color:var(--ac)}
 </style></head><body>
 <header><h1 id="title">PPL Log</h1><span class="mut" id="date"></span></header>
 <div id="app"></div>
-<nav><button data-v="log" class="on">Workout</button><button data-v="hist">History</button><button data-v="data">Backup</button></nav>
+<nav><button data-v="log" class="on">Workout</button><button data-v="hist">History</button><button data-v="cardio">Cardio</button><button data-v="data">Backup</button></nav>
 <script>
 const DAYS=['Push A','Pull A','Legs A','Push B','Pull B','Legs B'];
 const TYPES=['Barbell','Dumbbell','Machine','Cable','Smith','Bodyweight'];
@@ -42,6 +42,8 @@ const INC={Barbell:2.5,Dumbbell:2,Machine:2.5,Cable:2.5,Smith:2.5,Bodyweight:0};
 const LO=8,HI=12;
 const KEY='pplv1';
 let S=JSON.parse(localStorage.getItem(KEY)||'null')||{ex:DAYS.map(()=>[]),logs:[],day:0};
+S.cardio=S.cardio||[];
+const CT=['Indoor cycling','Run','Walk','Row','Cross trainer','Swim','Other'];
 let view='log';
 const save=()=>localStorage.setItem(KEY,JSON.stringify(S));
 const today=()=>new Date().toISOString().slice(0,10);
@@ -66,12 +68,33 @@ function suggest(id,type){
 function bestE1(id,before){
   let m=0;logsFor(id).forEach(l=>{if(!before||l.date<before)m=Math.max(m,e1(l.w,l.r))});return m;
 }
+function cardioView(){
+  const wk=new Date(Date.now()-7*864e5).toISOString().slice(0,10);
+  const w=S.cardio.filter(c=>c.date>wk);
+  const sum=k=>f(w.reduce((a,c)=>a+(c[k]||0),0));
+  let h=`<div class="card"><b>Last 7 days</b><div class="row sp" style="margin-top:8px"><span>${sum('min')} min</span><span>${sum('km')} km</span><span>${sum('kcal')} kcal</span><span>${w.length} sessions</span></div></div>`;
+  h+=`<div class="card"><b>Log cardio</b>
+  <div class="in" style="grid-template-columns:1fr 1fr"><select id="ct">${CT.map(t=>`<option>${t}</option>`).join('')}</select><input id="cm" type="number" inputmode="decimal" placeholder="Minutes"></div>
+  <div class="in" style="grid-template-columns:1fr 1fr 1fr"><input id="ck" type="number" inputmode="decimal" placeholder="Km"><input id="cl" type="number" inputmode="numeric" placeholder="Kcal"><input id="cr" type="number" inputmode="numeric" placeholder="Avg HR / watts"></div>
+  <div class="in" style="grid-template-columns:1fr auto"><input id="cn" placeholder="Notes (optional)"><button class="add" id="addc">Add</button></div></div>`;
+  const list=[...S.cardio].sort((a,b)=>b.date.localeCompare(a.date)||0);
+  if(!list.length)h+='<div class="card mut">No cardio logged yet.</div>';
+  list.forEach(c=>{
+    const sp=c.km&&c.min?f(c.km/(c.min/60))+' km/h':'';
+    const pace=c.km&&c.min&&/Run|Walk/.test(c.type)?' · '+f(c.min/c.km)+' min/km':'';
+    h+=`<div class="card"><div class="row sp"><b>${esc(c.type)}</b><span class="mut">${c.date}</span></div>
+    <div class="mut">${c.min} min${c.km?' · '+c.km+' km':''}${c.kcal?' · '+c.kcal+' kcal':''}${c.avg?' · '+c.avg+' avg':''}${sp?' · '+sp:''}${pace}</div>
+    ${c.note?`<div>${esc(c.note)}</div>`:''}<button class="x" data-rc="${c.id}">Delete</button></div>`;
+  });
+  return h;
+}
 function render(){
   document.getElementById('date').textContent=new Date().toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
   const a=document.getElementById('app');
   if(view==='log')a.innerHTML=logView();
   else if(view==='hist')a.innerHTML=histView();
+  else if(view==='cardio')a.innerHTML=cardioView();
   else a.innerHTML=dataView();
 }
 function logView(){
@@ -124,10 +147,13 @@ document.addEventListener('click',e=>{
     if(isNaN(w)||isNaN(r)||r<1)return;
     const x=S.ex[S.day].find(x=>x.id===t.dataset.add);
     S.logs.push({id:uid(),date:today(),ex:x.id,name:x.name,type,w,r});save();render();return}
+  if(t.id==='addc'){const g=i=>parseFloat(document.getElementById(i).value);const min=g('cm');if(isNaN(min)||min<=0)return;
+    S.cardio.push({id:uid(),date:today(),type:document.getElementById('ct').value,min,km:g('ck')||0,kcal:g('cl')||0,avg:g('cr')||0,note:document.getElementById('cn').value.trim()});save();render();return}
+  if(t.dataset.rc){if(confirm('Delete this session?')){S.cardio=S.cardio.filter(c=>c.id!==t.dataset.rc);save();render()}return}
   if(t.id==='exp'){const b=new Blob([JSON.stringify(S)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='ppl-backup-'+today()+'.json';a.click()}
 });
 document.addEventListener('change',e=>{
-  if(e.target.id==='imp'){const fl=e.target.files[0];if(!fl)return;fl.text().then(t=>{try{const d=JSON.parse(t);if(d.ex&&d.logs){S=d;save();view='log';render()}else alert('Invalid file')}catch{alert('Invalid file')}})}
+  if(e.target.id==='imp'){const fl=e.target.files[0];if(!fl)return;fl.text().then(t=>{try{const d=JSON.parse(t);if(d.ex&&d.logs){S=d;S.cardio=S.cardio||[];save();view='log';render()}else alert('Invalid file')}catch{alert('Invalid file')}})}
 });
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 render();
