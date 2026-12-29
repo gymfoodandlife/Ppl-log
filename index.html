@@ -36,13 +36,14 @@ nav button.on{color:var(--ac)}
 <div id="app"></div>
 <nav><button data-v="log" class="on">Workout</button><button data-v="hist">History</button><button data-v="cardio">Cardio</button><button data-v="data">Backup</button></nav>
 <script>
-const DAYS=['Push A','Pull A','Legs A','Push B','Pull B','Legs B'];
+const DAYS=['Push','Pull','Legs'];
 const TYPES=['Barbell','Dumbbell','Machine','Cable','Smith','Bodyweight'];
 const INC={Barbell:2.5,Dumbbell:2,Machine:2.5,Cable:2.5,Smith:2.5,Bodyweight:0};
 const LO=8,HI=12;
 const KEY='pplv1';
 let S=JSON.parse(localStorage.getItem(KEY)||'null')||{ex:DAYS.map(()=>[]),logs:[],day:0};
 S.cardio=S.cardio||[];S.plan=S.plan||null;
+if(!S.day||S.day>=DAYS.length)S.day=0;
 const CT=['Indoor cycling','Run','Walk','Row','Cross trainer','Swim','Other'];
 let view='log';
 const save=()=>localStorage.setItem(KEY,JSON.stringify(S));
