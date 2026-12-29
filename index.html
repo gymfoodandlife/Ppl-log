@@ -42,7 +42,7 @@ const INC={Barbell:2.5,Dumbbell:2,Machine:2.5,Cable:2.5,Smith:2.5,Bodyweight:0};
 const LO=8,HI=12;
 const KEY='pplv1';
 let S=JSON.parse(localStorage.getItem(KEY)||'null')||{ex:DAYS.map(()=>[]),logs:[],day:0};
-S.cardio=S.cardio||[];
+S.cardio=S.cardio||[];S.plan=S.plan||null;
 const CT=['Indoor cycling','Run','Walk','Row','Cross trainer','Swim','Other'];
 let view='log';
 const save=()=>localStorage.setItem(KEY,JSON.stringify(S));
@@ -68,11 +68,90 @@ function suggest(id,type){
 function bestE1(id,before){
   let m=0;logsFor(id).forEach(l=>{if(!before||l.date<before)m=Math.max(m,e1(l.w,l.r))});return m;
 }
+const R_=s=>['Run',s],W_=s=>['Walk',s];
+const rep=(n,a)=>Array(n).fill(a).flat();
+const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+const C25=[
+ [...rep(7,[R_(60),W_(90)]),R_(60)],
+ [...rep(5,[R_(90),W_(120)]),R_(90)],
+ [R_(90),W_(90),R_(180),W_(180),R_(90),W_(90),R_(180)],
+ [R_(180),W_(90),R_(300),W_(150),R_(180),W_(90),R_(300)],
+ [[R_(300),W_(180),R_(300),W_(180),R_(300)],[R_(480),W_(300),R_(480)],[R_(1200)]],
+ [[R_(300),W_(180),R_(480),W_(180),R_(300)],[R_(600),W_(180),R_(600)],[R_(1500)]],
+ [R_(1500)],[R_(1680)],[R_(1800)]
+];
+function c25Plan(){
+  const s=[];
+  C25.forEach((wk,wi)=>{
+    const runs=Array.isArray(wk[0][0])?wk:[wk,wk,wk];
+    runs.forEach((segs,ri)=>{
+      if(!Array.isArray(segs[0]))return;
+      const all=[['Walk',300],...segs,['Walk',300]];
+      s.push({label:`Week ${wi+1} · Run ${ri+1}`,segs:all,min:Math.round(all.reduce((a,x)=>a+x[1],0)/60),type:'Run',c25:1});
+    });
+  });
+  return s;
+}
+function buildDist(goal,start,type){
+  let peak=Math.max(start,0.5),ds=[];
+  for(let n=1;n<=60;n++){
+    if(n%4===0){ds.push({d:Math.round(peak*0.8*10)/10,rec:1});continue}
+    peak=Math.min(goal,Math.max(peak+0.2,Math.round(peak*1.1*10)/10));peak=Math.round(peak*10)/10;
+    ds.push({d:peak});
+    if(peak>=goal)break;
+  }
+  const s=[];
+  ds.forEach((x,i)=>{
+    const r=v=>Math.max(0.5,Math.round(v*10)/10);
+    const tag=x.rec?' (recovery week)':'';
+    s.push({label:`Week ${i+1} · Easy${tag}`,km:r(x.d*0.6),type});
+    s.push({label:`Week ${i+1} · Steady${tag}`,km:r(x.d*0.75),type});
+    s.push({label:`Week ${i+1} · Long${tag}${x.d>=goal?' · GOAL DAY':''}`,km:r(x.d),type});
+  });
+  return s;
+}
+function sessDesc(x){
+  if(x.segs)return x.segs.map(s=>`${s[0]} ${fmt(s[1])}`).join(' → ')+` (about ${x.min} min)`;
+  return `${x.type}: ${x.km} km at an easy, steady effort`;
+}
+function planCard(){
+  const P=S.plan;
+  if(!P)return `<div class="card"><b>Training plan</b><p class="mut">Follow a structured plan that builds up to a target.</p>
+  <button class="add" id="c25">Start Couch to 5K (9 weeks)</button>
+  <div class="mut" style="margin:12px 0 4px">Or build a plan for your own target distance</div>
+  <div class="in" style="grid-template-columns:1fr 1fr"><input id="pg" type="number" inputmode="decimal" placeholder="Goal km (e.g. 10)"><input id="ps" type="number" inputmode="decimal" placeholder="Comfortable km now"></div>
+  <div class="in" style="grid-template-columns:1fr auto"><select id="pt">${CT.slice(0,4).map(t=>`<option>${t}</option>`).join('')}</select><button class="add" id="pbuild">Build</button></div></div>`;
+  const n=P.sessions.length,i=P.idx,pct=Math.round(i/n*100);
+  if(i>=n)return `<div class="card"><b>${esc(P.name)} complete</b><p>Well done. You finished all ${n} sessions.</p><button class="ghost" id="pstop">Clear plan</button></div>`;
+  const x=P.sessions[i];
+  const up=P.sessions.slice(i+1,i+4).map(y=>`<div class="set"><span>${esc(y.label)}</span><span class="mut">${y.km?y.km+' km':y.min+' min'}</span></div>`).join('');
+  return `<div class="card"><div class="row sp"><b>${esc(P.name)}</b><span class="mut">${i}/${n} done</span></div>
+  <div style="height:6px;background:var(--line);border-radius:3px;margin:8px 0"><div style="height:6px;width:${pct}%;background:var(--ac);border-radius:3px"></div></div>
+  <div class="sug"><b>Next: ${esc(x.label)}</b><br>${esc(sessDesc(x))}</div>
+  <div class="row"><button class="add" id="pdone">Mark done</button><button class="ghost" id="pback">Back one</button><button class="ghost" id="pstop">Stop</button></div>
+  ${up?'<div class="mut" style="margin-top:10px">Coming up</div>'+up:''}</div>`;
+}
+function cardioSug(type){
+  const ls=S.cardio.filter(c=>c.type===type&&!c.c25&&c.date<today()).sort((a,b)=>a.date.localeCompare(b.date));
+  if(!ls.length)return null;
+  const last=ls[ls.length-1],useKm=last.km>0,k=useKm?'km':'min';
+  const v=ls.slice(-3).map(c=>c[k]||0);
+  const hold=v.length===3&&v[2]>v[1]*1.03&&v[1]>v[0]*1.03;
+  const cur=last[k];
+  let tgt=hold?cur:(useKm?Math.round(Math.max(cur*1.1,cur+0.1)*10)/10:Math.max(Math.round(cur*1.1),cur+1));
+  const u=useKm?'km':'min';
+  return {type,tgt,u,why:hold?`Three increases in a row, so repeat ${cur} ${u} to consolidate`:`Last: ${cur} ${u}. Add about 10%`};
+}
+function targetsCard(){
+  const t=[...new Set(S.cardio.filter(c=>!c.c25).map(c=>c.type))].map(cardioSug).filter(Boolean);
+  if(!t.length)return '';
+  return `<div class="card"><b>Next targets</b>`+t.map(x=>`<div class="sug"><b>${esc(x.type)}: ${x.tgt} ${x.u}</b><br><span class="mut">${x.why}</span></div>`).join('')+`</div>`;
+}
 function cardioView(){
   const wk=new Date(Date.now()-7*864e5).toISOString().slice(0,10);
   const w=S.cardio.filter(c=>c.date>wk);
   const sum=k=>f(w.reduce((a,c)=>a+(c[k]||0),0));
-  let h=`<div class="card"><b>Last 7 days</b><div class="row sp" style="margin-top:8px"><span>${sum('min')} min</span><span>${sum('km')} km</span><span>${sum('kcal')} kcal</span><span>${w.length} sessions</span></div></div>`;
+  let h=planCard()+targetsCard()+`<div class="card"><b>Last 7 days</b><div class="row sp" style="margin-top:8px"><span>${sum('min')} min</span><span>${sum('km')} km</span><span>${sum('kcal')} kcal</span><span>${w.length} sessions</span></div></div>`;
   h+=`<div class="card"><b>Log cardio</b>
   <div class="in" style="grid-template-columns:1fr 1fr"><select id="ct">${CT.map(t=>`<option>${t}</option>`).join('')}</select><input id="cm" type="number" inputmode="decimal" placeholder="Minutes"></div>
   <div class="in" style="grid-template-columns:1fr 1fr 1fr"><input id="ck" type="number" inputmode="decimal" placeholder="Km"><input id="cl" type="number" inputmode="numeric" placeholder="Kcal"><input id="cr" type="number" inputmode="numeric" placeholder="Avg HR / watts"></div>
@@ -147,13 +226,22 @@ document.addEventListener('click',e=>{
     if(isNaN(w)||isNaN(r)||r<1)return;
     const x=S.ex[S.day].find(x=>x.id===t.dataset.add);
     S.logs.push({id:uid(),date:today(),ex:x.id,name:x.name,type,w,r});save();render();return}
+  if(t.id==='c25'){S.plan={name:'Couch to 5K',sessions:c25Plan(),idx:0};save();render();return}
+  if(t.id==='pbuild'){const g=parseFloat(document.getElementById('pg').value),st=parseFloat(document.getElementById('ps').value);
+    if(isNaN(g)||isNaN(st)||g<=st||st<=0){alert('Enter a goal distance bigger than your current comfortable distance.');return}
+    const ty=document.getElementById('pt').value;S.plan={name:g+' km '+ty+' plan',sessions:buildDist(g,st,ty),idx:0,goal:g};save();render();return}
+  if(t.id==='pdone'){const P=S.plan,x=P.sessions[P.idx];let km=x.km||0,min=x.min||0;
+    if(x.km){const a=prompt('Actual distance (km)?',x.km);if(a===null)return;km=parseFloat(a)||x.km;const m=prompt('Time taken (minutes)?','');min=parseFloat(m)||0}
+    S.cardio.push({id:uid(),date:today(),type:x.type,min:min||1,km,kcal:0,avg:0,note:x.label,c25:x.c25?1:0});P.idx++;save();render();return}
+  if(t.id==='pback'){if(S.plan.idx>0){S.plan.idx--;save();render()}return}
+  if(t.id==='pstop'){if(confirm('Remove this plan? Logged sessions are kept.')){S.plan=null;save();render()}return}
   if(t.id==='addc'){const g=i=>parseFloat(document.getElementById(i).value);const min=g('cm');if(isNaN(min)||min<=0)return;
     S.cardio.push({id:uid(),date:today(),type:document.getElementById('ct').value,min,km:g('ck')||0,kcal:g('cl')||0,avg:g('cr')||0,note:document.getElementById('cn').value.trim()});save();render();return}
   if(t.dataset.rc){if(confirm('Delete this session?')){S.cardio=S.cardio.filter(c=>c.id!==t.dataset.rc);save();render()}return}
   if(t.id==='exp'){const b=new Blob([JSON.stringify(S)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='ppl-backup-'+today()+'.json';a.click()}
 });
 document.addEventListener('change',e=>{
-  if(e.target.id==='imp'){const fl=e.target.files[0];if(!fl)return;fl.text().then(t=>{try{const d=JSON.parse(t);if(d.ex&&d.logs){S=d;S.cardio=S.cardio||[];save();view='log';render()}else alert('Invalid file')}catch{alert('Invalid file')}})}
+  if(e.target.id==='imp'){const fl=e.target.files[0];if(!fl)return;fl.text().then(t=>{try{const d=JSON.parse(t);if(d.ex&&d.logs){S=d;S.cardio=S.cardio||[];S.plan=S.plan||null;save();view='log';render()}else alert('Invalid file')}catch{alert('Invalid file')}})}
 });
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 render();
