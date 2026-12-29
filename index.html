@@ -152,7 +152,7 @@ function cardioView(){
   const wk=new Date(Date.now()-7*864e5).toISOString().slice(0,10);
   const w=S.cardio.filter(c=>c.date>wk);
   const sum=k=>f(w.reduce((a,c)=>a+(c[k]||0),0));
-  let h=planCard()+targetsCard()+`<div class="card"><b>Last 7 days</b><div class="row sp" style="margin-top:8px"><span>${sum('min')} min</span><span>${sum('km')} km</span><span>${sum('kcal')} kcal</span><span>${w.length} sessions</span></div></div>`;
+  let h=`<div class="card row sp"><span class="mut">Today's cardio</span><button class="add" data-copyc="${today()}">Copy for Strava notes</button></div>`+planCard()+targetsCard()+`<div class="card"><b>Last 7 days</b><div class="row sp" style="margin-top:8px"><span>${sum('min')} min</span><span>${sum('km')} km</span><span>${sum('kcal')} kcal</span><span>${w.length} sessions</span></div></div>`;
   h+=`<div class="card"><b>Log cardio</b>
   <div class="in" style="grid-template-columns:1fr 1fr"><select id="ct">${CT.map(t=>`<option>${t}</option>`).join('')}</select><input id="cm" type="number" inputmode="decimal" placeholder="Minutes"></div>
   <div class="in" style="grid-template-columns:1fr 1fr 1fr"><input id="ck" type="number" inputmode="decimal" placeholder="Km"><input id="cl" type="number" inputmode="numeric" placeholder="Kcal"><input id="cr" type="number" inputmode="numeric" placeholder="Avg HR / watts"></div>
@@ -177,8 +177,31 @@ function render(){
   else if(view==='cardio')a.innerHTML=cardioView();
   else a.innerHTML=dataView();
 }
+function workoutText(d){
+  const ls=S.logs.filter(l=>l.date===d);
+  if(!ls.length)return '';
+  const ids=[...new Set(ls.map(l=>l.ex))];
+  const dt=new Date(d).toLocaleDateString('en-GB',{day:'numeric',month:'short'});
+  let out=`Workout ${dt}\n`;
+  ids.forEach(id=>{
+    const s=ls.filter(l=>l.ex===id);
+    out+=`\n${s[0].name} (${s[0].type})\n${s.map(x=>x.w+'kg x '+x.r).join(', ')}\n`;
+  });
+  return out.trim();
+}
+function cardioText(d){
+  const cs=S.cardio.filter(c=>c.date===d);
+  if(!cs.length)return '';
+  const dt=new Date(d).toLocaleDateString('en-GB',{day:'numeric',month:'short'});
+  return `Cardio ${dt}\n`+cs.map(c=>`\n${c.type}\n${[c.min+' min',c.km?c.km+' km':'',c.kcal?c.kcal+' kcal':'',c.avg?'avg '+c.avg:''].filter(Boolean).join(', ')}`).join('\n');
+}
+function copyText(t){
+  if(navigator.clipboard&&navigator.clipboard.writeText)return navigator.clipboard.writeText(t);
+  return new Promise((res,rej)=>{const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();try{document.execCommand('copy');res()}catch(e){rej(e)}a.remove()});
+}
 function logView(){
   let h='<div class="days">'+DAYS.map((d,i)=>`<button data-day="${i}" class="${i===S.day?'on':''}">${d}</button>`).join('')+'</div>';
+  h+=`<div class="card row sp"><span class="mut">Today's sets</span><button class="add" data-copy="${today()}">Copy for Strava notes</button></div>`;
   const list=S.ex[S.day];
   if(!list.length)h+='<div class="card mut">No exercises yet. Add your first one below.</div>';
   list.forEach(x=>{
@@ -216,6 +239,8 @@ function dataView(){
 }
 document.addEventListener('click',e=>{
   const t=e.target,q=a=>t.closest('['+a+']');
+  if(t.dataset.copy){const tx=workoutText(t.dataset.copy);if(!tx){alert('No sets logged for that day.');return}copyText(tx).then(()=>alert('Copied. Paste it into your Strava notes.')).catch(()=>prompt('Copy this text:',tx));return}
+  if(t.dataset.copyc){const tx=cardioText(t.dataset.copyc);if(!tx){alert('No cardio logged for that day.');return}copyText(tx).then(()=>alert('Copied. Paste it into your Strava notes.')).catch(()=>prompt('Copy this text:',tx));return}
   if(t.dataset.v){view=t.dataset.v;render();return}
   if(t.dataset.day){S.day=+t.dataset.day;save();render();return}
   if(t.id==='addx'){const n=document.getElementById('nn').value.trim();if(!n)return;S.ex[S.day].push({id:uid(),name:n,type:document.getElementById('nt').value});save();render();return}
